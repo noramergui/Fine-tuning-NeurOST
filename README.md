@@ -177,6 +177,7 @@ The scripts per experiment take the name of an experiment, or `all`.
 | `plot_errors.py` | `figures/<experiment>/errors.png`: RMSE per test period and per distance to the nadir |
 | `plot_spectra.py` | `figures/<experiment>/spectra_global.png` (PSD, spectral score, effective resolution) and `spectra_distance_<region>.png` |
 | `plot_anomaly_example.py` | `figures/anomalies/anomaly_example.png`: what the anomaly network gets, predicts and should predict |
+| `plot_references.py` | `figures/general/references_1_nadir.png` and `references_2_nadirs.png`: the original NeurOST without and with SST, with the tracks given to the network, on the test passes of `plot_maps.py` |
 | `plot_patch_map.py`, `plot_calendar.py`, `plot_error_vs_track_days.py` | `figures/general/`: regions and patches, calendar, error against the number of days of tracks |
 
 ## Main results

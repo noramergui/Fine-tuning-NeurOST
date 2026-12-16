@@ -7,7 +7,7 @@ One row per region, four panels:
      the reference map;
   3. the map after fine-tuning (seed 0);
   4. the error after fine-tuning under the swath, prediction (seed 0) - KaRIn.
-Black dots: nadir track of the pass; grey dots (2-nadir experiments): all the tracks of the 30 days.
+Black dots: nadir track of the pass (the 30-day tracks of the 2-nadir experiments are in plot_references.py).
 The SSH is shown minus the median of KaRIn on the pass, with the same colours in the three SSH panels.
 
 Usage, from the root of the repository (after 4_analysis/evaluate_test_passes.py):
@@ -72,8 +72,6 @@ def draw_row(axes, experiment, region, i, maps, points):
     axes[3].set_title("Error after fine-tuning\nunder the swath", loc="left", fontsize=12)
     plt.colorbar(shown, ax=axes[3], shrink=0.8, label="prediction − KaRIn (m)")
     for ax in axes:
-        if C.EXPERIMENTS[experiment]["inputs"] == "two_nadirs" and ax is not axes[0]:
-            ax.plot(*track_km(maps["all_tracks"][i]), ".", color="#8A8A8A", ms=0.8)
         ax.plot(*track_km(maps["pass_track"][i]), "k.", ms=1.2)
         ax.contour(swath, levels=[0.5], colors=GREY, linewidths=0.8, extent=EXTENT, origin="upper")
         ax.grid(False)
