@@ -28,9 +28,18 @@ other altimeters left out), the situation of a long climate record made with two
 1. **NeurOST.** Clone https://github.com/smartin98/NeurOST and set it up as explained in its README, with the data
    listed in [Data to download with NeurOST](#data-to-download-with-neurost) below. Our scripts use its code (`src/`),
    its weights and, for the reference maps, its `predict_ssh.py` and `merge_maps.py`. They look for it in a folder
-   `NeurOST/` next to this repository; otherwise set `NEUROST_DIR`.
+   `NeurOST/` next to this repository, 
+   for example : 
+   ```
+   projects/
+    ├── NeurOST/                     ← git clone https://github.com/smartin98/NeurOST
+    │   └── input_data/              ← downloaded data with downloaders.py
+    └── neurost-swot-finetuning/     ← this repository
+    ```
+
 2. **Python environment.** The NeurOST environment (`environment.yml` of NeurOST, PyTorch with a GPU), plus `h5py`,
    `pandas`, `pyarrow`, `scipy`, `xarray` and `matplotlib`.
+
 3. **SWOT data.** SWOT L3 `SWOT_L3_LR_SSH_Expert` v3.0 (AVISO), July 2023 – July 2025, in one folder.
 
 ### Data to download with NeurOST
