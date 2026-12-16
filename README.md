@@ -1,0 +1,140 @@
+# Fine-tuning NeurOST on SWOT: from the nadir track to the KaRIn swath
+
+Can a deep-learning SSH mapping model predict the 2D swath of SWOT (KaRIn) from its 1D nadir track, together with
+gridded SSH and SST? This repository fine-tunes [NeurOST](https://github.com/smartin98/NeurOST) (Martin et al., 2024)
+on real SWOT data (July 2023 – July 2025), in two regions: the Gulf Stream and the Azores.
+
+Every script explains at its top what it does, how to run it and what it writes (`python <script> --help`).
+
+## The five experiments
+
+The model gets the inputs below and is trained to predict the KaRIn SSH of the pass. Each experiment is trained in
+both regions with 3 seeds, on 30 randomly drawn NeurOST patches per region, and is tested on a fixed evaluation patch,
+on periods never seen in training.
+
+| Experiment (name in the code) | What the network gets | Reference it is compared with |
+| --- | --- | --- |
+| `one_nadir_ssh` | the nadir track of the pass | part 1: the original NeurOST with the same inputs |
+| `one_nadir_ssh_sst` | the nadir track of the pass + 30 days of MUR SST | part 1: the original NeurOST with the same inputs |
+| `two_nadirs_ssh` | the SWOT nadir + Sentinel-6 tracks of 30 days | part 2: the reference map |
+| `two_nadirs_ssh_sst` | the same + 30 days of SST: the inputs of the reference map | part 2: the reference map |
+| `anomalies` | nadir − reference; it predicts KaRIn − reference | part 2: the reference map |
+
+The reference map of part 2 is the operational NeurOST SSH + SST map built with SWOT nadir and Sentinel-6 only (all
+other altimeters left out), the situation of a long climate record made with two reference altimeters.
+
+## Requirements
+
+1. **NeurOST.** Clone https://github.com/smartin98/NeurOST and set it up as explained in its README: model weights,
+   MUR SST, along-track SSH and patch grids in its `input_data/`. Our scripts use its code (`src/`), its weights and,
+   for the reference maps, its `predict_ssh.py` and `merge_maps.py`. They look for it in a folder `NeurOST/` next to
+   this repository; otherwise set `NEUROST_DIR`.
+2. **Python environment.** The NeurOST environment (`environment.yml` of NeurOST, PyTorch with a GPU), plus `h5py`,
+   `pandas`, `pyarrow`, `scipy`, `xarray` and `matplotlib`.
+3. **SWOT data.** SWOT L3 `SWOT_L3_LR_SSH_Expert` v3.0 (AVISO), July 2023 – July 2025, in one folder.
+
+Where things are written can be changed with environment variables (see `scripts/paths.py`):
+
+| Variable | Content | Default |
+| --- | --- | --- |
+| `NEUROST_DIR` | clone of NeurOST | `../NeurOST` |
+| `DATA_DIR` | examples, patch grids, SST and reference on the patches, analyses | `data/` |
+| `RUNS_DIR` | training results, weights, logs | `runs/` |
+| `FIGURES_DIR` | figures | `figures/` |
+
+None of these folders is versioned. All commands below are run from the root of this repository.
+
+## Step 1: make the data (`scripts/1_data/`)
+
+Once per region, in this order.
+
+| Order | Script | What it does |
+| --- | --- | --- |
+| 1 | `draw_random_patches.py` | draws the centres of the 30 training patches at random (at sea, covered by the reference maps) |
+| 1b | `make_patches.py` | makes one patch at a given centre (evaluation patch) |
+| 2 | `list_swot_passes.py` | finds the SWOT passes that cross the patches (about 20 min) |
+| 3 | `build_examples.py` | makes the nadir → KaRIn pairs and splits them into train / val / test by date; `--overlap` for the random patches |
+| 4 | `regrid_sst.py` | puts the MUR SST on the grid of the patches (models with SST) |
+| 5 | `build_two_nadir_inputs.py` | makes the 2-nadir × 30-day inputs (`two_nadirs_*` experiments) |
+| — | `swot_dataset.py` | gives the examples to the network in the NeurOST format; imported, not run |
+
+Example for the Azores:
+
+```
+python scripts/1_data/draw_random_patches.py data/coord_grids_Azo_aleatoire.npy --coverage $NEUROST_DIR/input_data/coord_grids_azores.npy --map <any reference map .nc> --box -43 -14 22 44
+python scripts/1_data/list_swot_passes.py <SWOT folder> data/coord_grids_Azo_aleatoire.npy data/passages_Azo_aleatoire.csv
+python scripts/1_data/build_examples.py data/coord_grids_Azo_aleatoire.npy data/passages_Azo_aleatoire.csv data/exemples_Azo_aleatoire --overlap
+python scripts/1_data/regrid_sst.py data/sst_Azo_aleatoire data/coord_grids_Azo_aleatoire.npy
+python -u scripts/1_data/build_two_nadir_inputs.py azores
+```
+
+The evaluation patch is made the same way, with `make_patches.py ... --centre -28.5 33` and without `--overlap`
+(Gulf Stream: patch 23 of NeurOST's `input_data/coord_grids_gulfstream.npy`). Our evaluation sets only keep the passes
+with at least 75 nadir cells: add a column `garde = n_nadir >= 75` to their `.csv` (`swot_dataset.py` uses it).
+
+The names and columns of the data files are in French, as in our original data (`exemples_*` = examples, `passages_*`
+= passes, `fichier` = file, `feuille` = patch number, `jeu` = set: train / val / test / gap, `garde` = kept,
+`entrees` / `cibles` = inputs / targets, `aleatoire` = random). The names of the files expected by the training are in
+`REGIONS`, at the top of `scripts/3_training/common.py`.
+
+## Step 2: compute the reference maps (`scripts/2_reference/`)
+
+| Script | What it does |
+| --- | --- |
+| `run_reference_test.sh` | reference NeurOST maps (SWOT nadir + Sentinel-6, SSH + SST) on the test periods, Gulf Stream and Azores |
+| `run_reference_trainval.sh <region>` | the same maps on the training and validation periods; only the values we need are kept (disk space) |
+| `extract_reference.py` | reads the reference at the points of the examples; called by `run_reference_trainval.sh` |
+
+They take several hours: run them in the background (`nohup setsid bash scripts/2_reference/run_reference_test.sh > /dev/null 2>&1 &`).
+
+## Step 3: train (`scripts/3_training/`)
+
+```
+python -u scripts/3_training/train.py <experiment> <region> --seed <0, 1 or 2>
+```
+
+`<region>` is `gulf_stream` or `azores`. `--check` evaluates the original NeurOST and stops before training: do it
+before any long run. The settings (3000 steps, learning rate 3e-5, batch 4, validation every 100 steps, frozen
+BatchNorm, 3 seeds), the regions and the experiments are at the top of `common.py`; to add a region, complete
+`REGIONS`. Results go to `runs/<experiment>/<region>_seed<seed>.json` (curves and scores) and `.pt` (weights of the
+best validation step).
+
+## Step 4: analyse (`scripts/4_analysis/`)
+
+In this order, after the trainings:
+
+| Script | What it computes |
+| --- | --- |
+| `evaluate_test_passes.py all` | predictions of the test passes (96 in the Gulf Stream, 92 in the Azores) for every experiment |
+| `error_statistics.py all` | RMSE per period and per distance to the nadir, confidence intervals, improved passes |
+| `compute_spectra.py <region>` | segments along the swath for the spectra (functions in `spectra.py`) |
+| `step0_loss.py` | training loss before fine-tuning (step 0 of the curves) |
+| `error_vs_track_days.py` | error of the original NeurOST against the number of days of nadir tracks it gets |
+| `anomaly_train_loss_fixed.py` | loss of the anomaly experiment on a fixed subset of training examples |
+
+## Step 5: figures (`scripts/5_figures/`)
+
+The scripts per experiment take the name of an experiment, or `all`.
+
+| Script | Figure |
+| --- | --- |
+| `plot_training_curves.py` | `figures/<experiment>/training_curves.png`: training loss and validation RMSE |
+| `plot_maps.py` | `figures/<experiment>/maps.png`: one test pass per region; `--all-passes` for every test pass |
+| `plot_errors.py` | `figures/<experiment>/errors.png`: RMSE per test period and per distance to the nadir |
+| `plot_spectra.py` | `figures/<experiment>/spectra_global.png` (PSD, spectral score, effective resolution) and `spectra_distance_<region>.png` |
+| `plot_anomaly_example.py` | `figures/anomalies/anomaly_example.png`: what the anomaly network gets, predicts and should predict |
+| `plot_patch_map.py`, `plot_calendar.py`, `plot_error_vs_track_days.py` | `figures/general/`: regions and patches, calendar, error against the number of days of tracks |
+
+## Main results
+
+Test RMSE under the swath, Gulf Stream, mean of 3 seeds: the fine-tuning lowers the error of a 1-nadir map from
+12.52 to 11.66 cm (SSH only) and from 9.28 to 6.51 cm (with SST). Starting from the 2-nadir + SST reference map
+(4.39 cm), learning the anomalies gives 4.10 cm (−6.5 %), mostly within 35 km of the nadir track. The effective
+resolution near the nadir goes from 87 to 77 km at best, while SWOT resolves about 20 km.
+
+## References
+
+- Martin, S. A., Manucharyan, G. E. and Klein, P. (2024). Deep learning improves global satellite observations of ocean
+  eddy dynamics. *Geophysical Research Letters*, 51(17), e2024GL110059. https://doi.org/10.1029/2024GL110059
+- Ballarotta, M. et al. (2019). On the resolutions of ocean altimetry maps. *Ocean Science*, 15(4), 1091–1109.
+  https://doi.org/10.5194/os-15-1091-2019

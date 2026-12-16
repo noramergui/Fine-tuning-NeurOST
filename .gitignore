@@ -1,0 +1,12 @@
+# data, results and figures are made by the scripts and are not versioned
+data/
+runs/
+figures/
+*.npy
+*.npz
+*.pt
+*.parquet
+*.nc
+*.zarr/
+__pycache__/
+.ipynb_checkpoints/
