@@ -12,26 +12,71 @@ The model gets the inputs below and is trained to predict the KaRIn SSH of the p
 both regions with 3 seeds, on 30 randomly drawn NeurOST patches per region, and is tested on a fixed evaluation patch,
 on periods never seen in training.
 
-| Experiment (name in the code) | What the network gets | Reference it is compared with |
-| --- | --- | --- |
-| `one_nadir_ssh` | the nadir track of the pass | part 1: the original NeurOST with the same inputs |
-| `one_nadir_ssh_sst` | the nadir track of the pass + 30 days of MUR SST | part 1: the original NeurOST with the same inputs |
-| `two_nadirs_ssh` | the SWOT nadir + Sentinel-6 tracks of 30 days | part 2: the reference map |
-| `two_nadirs_ssh_sst` | the same + 30 days of SST: the inputs of the reference map | part 2: the reference map |
-| `anomalies` | nadir − reference; it predicts KaRIn − reference | part 2: the reference map |
+| Experiment (name in the code) | What the network gets | 
+| --- | --- | 
+| `one_nadir_ssh` | the nadir track of the pass | 
+| `one_nadir_ssh_sst` | the nadir track of the pass + 30 days of MUR SST | 
+| `two_nadirs_ssh` | the SWOT nadir + Sentinel-6 tracks of 30 days | 
+| `two_nadirs_ssh_sst` | the same + 30 days of SST | 
+| `anomalies` | nadir − reference; it predicts KaRIn − reference | 
 
 The reference map of part 2 is the operational NeurOST SSH + SST map built with SWOT nadir and Sentinel-6 only (all
 other altimeters left out), the situation of a long climate record made with two reference altimeters.
 
 ## Requirements
 
-1. **NeurOST.** Clone https://github.com/smartin98/NeurOST and set it up as explained in its README: model weights,
-   MUR SST, along-track SSH and patch grids in its `input_data/`. Our scripts use its code (`src/`), its weights and,
-   for the reference maps, its `predict_ssh.py` and `merge_maps.py`. They look for it in a folder `NeurOST/` next to
-   this repository; otherwise set `NEUROST_DIR`.
+1. **NeurOST.** Clone https://github.com/smartin98/NeurOST and set it up as explained in its README, with the data
+   listed in [Data to download with NeurOST](#data-to-download-with-neurost) below. Our scripts use its code (`src/`),
+   its weights and, for the reference maps, its `predict_ssh.py` and `merge_maps.py`. They look for it in a folder
+   `NeurOST/` next to this repository; otherwise set `NEUROST_DIR`.
 2. **Python environment.** The NeurOST environment (`environment.yml` of NeurOST, PyTorch with a GPU), plus `h5py`,
    `pandas`, `pyarrow`, `scipy`, `xarray` and `matplotlib`.
 3. **SWOT data.** SWOT L3 `SWOT_L3_LR_SSH_Expert` v3.0 (AVISO), July 2023 – July 2025, in one folder.
+
+### Data to download with NeurOST
+
+Everything goes to NeurOST's `input_data/`, run from the root of the NeurOST clone.
+
+| What | How | Used by |
+| --- | --- | --- |
+| Model weights `model_weights/simvp_ssh_ns1000000_global_weights_epoch45` (SSH) and `simvp_ssh_sst_ns1000000global_weights_epoch46` (SSH + SST) | `./setup.sh` | every training starts from them; reference maps |
+| Auxiliary files (`auxilliary/`: land mask, MDT, distance to coast) and global patch grid `coord_grids.npy` | `./setup.sh` | reference maps; regional grids below |
+| MUR L4 SST, coarsened (`mur_coarse_zarrs/`, one zarr per day), 11/07/2023 → 13/07/2025 | `python src/downloaders.py 2023-07-11 2025-07-13 <n_workers>` | `regrid_sst.py`, `build_two_nadir_inputs.py`, reference maps |
+| CMEMS L3 along-track SSH (`cmems_sla/`): only SWOT nadir (`swon`) and Sentinel-6 LR (`s6a-lr`) are used | the same command, then see below | `build_two_nadir_inputs.py`, reference maps |
+| Regional patch grids `coord_grids_gulfstream.npy` (44 patches) and `coord_grids_azores.npy` (45 patches) | see below | reference maps, random patches, Gulf Stream evaluation patch (n° 23) |
+
+**Along-track SSH: use delayed time.** All other altimeters are left out of our inputs (`--withheld_sats al alg c2n
+h2b j3n s3a s3b s6a-hr`), so only two folders matter. We used:
+
+| Folder | Files | Period |
+| --- | --- | --- |
+| `cmems_sla/swon/` | delayed time (`dt_global_swon_phy_l3_1hz_*`) | 21/07/2023 → 19/11/2024 |
+| `cmems_sla/swon/` | near real time (`nrt_global_swon_phy_l3_1hz_*`) | 20/11/2024 → 31/07/2025 |
+| `cmems_sla/s6a-lr/` | delayed time (`dt_global_s6a_lr_phy_l3_1hz_*`) | 01/07/2023 → 31/07/2025 |
+
+`src/downloaders.py` alone does not give this: after 14/06/2024 it only downloads near-real-time files, which have no
+`s6a-lr` (the reference maps would then have no Sentinel-6 after that date), and whose `swon` files before 20/11/2024
+are an older version (vT22024) that differs from the SWOT L3 v3.0 nadir by about 2.4 cm (up to 70 cm). Download the
+`dt_` files of `swon` (until 19/11/2024) and `s6a-lr` (whole period) from the CMEMS product
+`SEALEVEL_GLO_PHY_L3_MY_008_062`, the one `downloaders.py` uses before 14/06/2024, and remove the `nrt_` `swon` files
+before 20/11/2024. Delete NeurOST's `input_data/sla_cache/` after any change in `cmems_sla/`: it caches the
+along-track data per period.
+
+**Regional patch grids.** They are the patches of the global `coord_grids.npy` whose centre is in a lon/lat box, in
+the same order (the order gives the number of the Gulf Stream evaluation patch):
+
+```
+python -c "
+import numpy as np
+G = np.load('input_data/coord_grids.npy'); lon, lat = G[:, 64, 64, 0], G[:, 64, 64, 1]
+for name, (w, e, s, n) in {'gulfstream': (-68.9, -51, 30.5, 44.5), 'azores': (-37, -20, 26, 40)}.items():
+    np.save(f'input_data/coord_grids_{name}.npy', G[(lon >= w) & (lon <= e) & (lat >= s) & (lat <= n)])
+"
+```
+
+**Not from NeurOST:** SWOT L3 KaRIn (requirement 3), downloaded from AVISO.
+
+### Folders and environment variables
 
 Where things are written can be changed with environment variables (see `scripts/paths.py`):
 
@@ -127,10 +172,8 @@ The scripts per experiment take the name of an experiment, or `all`.
 
 ## Main results
 
-Test RMSE under the swath, Gulf Stream, mean of 3 seeds: the fine-tuning lowers the error of a 1-nadir map from
-12.52 to 11.66 cm (SSH only) and from 9.28 to 6.51 cm (with SST). Starting from the 2-nadir + SST reference map
-(4.39 cm), learning the anomalies gives 4.10 cm (−6.5 %), mostly within 35 km of the nadir track. The effective
-resolution near the nadir goes from 87 to 77 km at best, while SWOT resolves about 20 km.
+Test RMSE under the swath, Gulf Stream, mean of 3 seeds: the fine-tuning lowers the error of a 1-nadir map from 12.52 to 11.66 cm (SSH only) and from 9.28 to 6.51 cm (with SST). Starting from the 2-nadir + SST reference map
+(4.39 cm), learning the anomalies gives 4.10 cm (−6.5 %), mostly within 35 km of the nadir track. The effective resolution near the nadir goes from 87 to 77 km at best, while SWOT resolves about 20 km.
 
 ## References
 
