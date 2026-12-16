@@ -160,7 +160,7 @@ In this order, after the trainings:
 | Script | What it computes |
 | --- | --- |
 | `evaluate_test_passes.py all` | predictions of the test passes (96 in the Gulf Stream, 92 in the Azores) for every experiment |
-| `error_statistics.py all` | RMSE per period and per distance to the nadir, confidence intervals, improved passes |
+| `error_statistics.py all` | RMSE per period and per distance to the nadir, gain of the fine-tuning, improved passes |
 | `compute_spectra.py <region>` | segments along the swath for the spectra (functions in `spectra.py`) |
 | `step0_loss.py` | training loss before fine-tuning (step 0 of the curves) |
 | `error_vs_track_days.py` | error of the original NeurOST against the number of days of nadir tracks it gets |

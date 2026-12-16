@@ -1,11 +1,10 @@
 """Error statistics of one experiment on the test passes: RMSE over the whole swath, per test period and per
-distance to the nadir, with 95 % confidence intervals of the gain, and number of passes that the fine-tuning improves.
+distance to the nadir, gain of the fine-tuning, and number of passes that the fine-tuning improves.
 
 Reads the output of evaluate_test_passes.py. The fine-tuned result is the mean of the RMSE of the 3 seeds.
 The gain is compared to a baseline:
   "before"     original NeurOST with the same inputs (all experiments)
   "reference"  merged NeurOST reference map, 2 nadirs + SST (2-nadir experiments and anomalies)
-Confidence interval of the gain: 2000 random draws of test passes (with replacement), within each test period.
 
 Usage, from the root of the repository:
     python scripts/4_analysis/error_statistics.py <experiment> <region>
@@ -26,7 +25,6 @@ FOLDER = C.DATA / "analyses" / "test_passes"
 DISTANCE_BANDS = [(8, 15), (15, 25), (25, 35), (35, 50), (50, 64)]
 LOSS_BANDS = [(0, 25), (25, 35), (35, 100)]
 SEEDS = [f"seed{s}" for s in C.SEEDS]
-N_DRAWS = 2000
 
 
 def baselines(experiment):
@@ -44,24 +42,8 @@ def rmse_cm(points, column):
     return 100 * np.sqrt(np.mean((points[column] - points.truth) ** 2))
 
 
-def confidence_interval(points, baseline, rng):
-    """95 % interval of the gain (%) of the fine-tuning over the baseline, by drawing test passes within each period."""
-    columns = [baseline] + SEEDS
-    errors = pd.DataFrame({c: (points[c] - points.truth) ** 2 for c in columns})
-    errors["example"], errors["period"] = points.example, points.period
-    per_pass = errors.groupby(["period", "example"])[columns].agg(["sum", "count"])
-    gains = []
-    for _ in range(N_DRAWS):
-        drawn = pd.concat([per_pass.loc[p].iloc[rng.integers(0, len(per_pass.loc[p]), len(per_pass.loc[p]))]
-                           for p in per_pass.index.unique(0)])
-        rmse = {c: np.sqrt(drawn[(c, "sum")].sum() / drawn[(c, "count")].sum()) for c in columns}
-        gains.append(100 * (1 - np.mean([rmse[s] for s in SEEDS]) / rmse[baseline]))
-    return np.percentile(gains, [2.5, 97.5])
-
-
 def statistics(experiment, region):
     points = load_points(experiment, region)
-    rng = np.random.default_rng(0)
     periods = list(points.period.unique())
     groups = [("whole swath", points)]
     groups += [(p, points[points.period == p]) for p in periods]
@@ -74,8 +56,6 @@ def statistics(experiment, region):
         row["fine_tuned"] = np.mean([row[s] for s in SEEDS])
         for baseline in baselines(experiment):
             row[f"gain_vs_{baseline}_%"] = 100 * (1 - row["fine_tuned"] / row[baseline])
-            if name not in periods:            # intervals only for the whole swath and the distance bands
-                row[f"low_{baseline}_%"], row[f"high_{baseline}_%"] = confidence_interval(group, baseline, rng)
         rows.append(row)
     table = pd.DataFrame(rows)
 
