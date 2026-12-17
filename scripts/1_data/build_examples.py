@@ -77,7 +77,7 @@ def project(lon, lat, lon0, lat0):
 
 def read_pass(file, lat_min, lat_max):
     """Valid points of a SWOT file between two latitudes: lon, lat, ssh (m), is_nadir (1D arrays)."""
-    with xr.open_dataset(file) as ds:
+    with xr.open_dataset(paths.swot_file(file)) as ds:
         lon, lat = ds["longitude"].values, ds["latitude"].values
         # Unfiltered SSH minus the KaRIn long-wavelength errors ("Wavelenght" is the spelling used in the product).
         ssh = (ds["ssha_unfiltered"].values

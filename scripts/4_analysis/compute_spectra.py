@@ -57,7 +57,7 @@ def main(region):
     for i, path in enumerate(files):
         day_map = sorted(glob.glob(f"{C.REGIONS[region]['reference_maps']}/*_{dates[i]:%Y%m%d}_*.nc"))[-1]
         reference_map = xr.open_dataset(day_map).isel(time=0).load()
-        ds = open_swot(path)
+        ds = open_swot(C.paths.swot_file(path))
         cross_track = ds.cross_track_distance.values
         for target in COLUMNS:
             j = np.nanargmin(np.abs(cross_track - target))

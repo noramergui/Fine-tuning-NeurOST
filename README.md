@@ -23,12 +23,6 @@ on periods never seen in training.
 The reference map of part 2 is the operational NeurOST SSH + SST map built with SWOT nadir and Sentinel-6 only (all
 other altimeters left out), the situation of a long climate record made with two reference altimeters.
 
-## Main results
-
-Test RMSE under the swath, Gulf Stream, mean of 3 seeds: the fine-tuning lowers the error of a 1-nadir map from 12.52
-to 11.66 cm (SSH only) and from 9.28 to 6.51 cm (with SST). Starting from the 2-nadir + SST reference map (4.39 cm),
-learning the anomalies gives 4.10 cm (−6.5 %), mostly within 35 km of the nadir track. The effective resolution near
-the nadir goes from 87 to 77 km at best, while SWOT resolves about 20 km.
 
 ## How it works, and where to start
 
@@ -41,7 +35,7 @@ The work runs in five steps, each in its own folder of `scripts/`:
 
 Steps 1 and 2 need a lot of input data and take hours. There are two ways to start:
 
-- **A. From our data package** (about 200 GB, available on request from the author). Steps 1 and 2 are already
+- **A. From our data package** (about 200 GB, available on request). Steps 1 and 2 are already
   done: install the package ([A](#a-start-from-our-data-package)), then go to step 3, or directly to step 5 to
   remake the figures.
 - **B. From scratch.** Download the inputs ([B](#b-start-from-scratch-download-the-inputs)), then run steps 1 to 5.
@@ -72,6 +66,7 @@ In both cases, start with the [setup](#setup).
    | `DATA_DIR` | examples, patch grids, SST and reference on the patches, analyses | `data/` |
    | `RUNS_DIR` | training results, weights, logs | `runs/` |
    | `FIGURES_DIR` | figures | `figures/` |
+   | `SWOT_DIR` | SWOT L3 files | not set: the paths written in the `.csv` files of `data/` |
 
 All commands below are run from the root of this repository.
 
@@ -85,23 +80,8 @@ The package has five folders. Put each one where the scripts expect it:
 | `reference_maps/` | 82 GB | `$NEUROST_DIR/predictions/merged_products/` | reference maps on the test periods (output of step 2) |
 | `data/` | 43 GB | `data/` (or `DATA_DIR`) | output of steps 1 and 2, and of step 4 in `data/analyses/` |
 | `runs/` | 0.4 GB | `runs/` (or `RUNS_DIR`) | results and weights of the trainings (output of step 3) |
-| `swot_l3_v3/` | 42 GB | see "SWOT files" below | the 3,271 SWOT L3 files that cross our patches |
+| `swot_l3_v3/` | 42 GB | anywhere, then `export SWOT_DIR=<that folder>` | the 3,271 SWOT L3 files that cross our patches |
 
-You do not always need all of it:
-
-| To… | You need |
-| --- | --- |
-| remake the figures (step 5) | `data/`, `runs/` |
-| train and analyse again (steps 3 to 5) | `neurost_input_data/`, `data/`, `reference_maps/`, `swot_l3_v3/` |
-| redo everything (steps 1 to 5) | `neurost_input_data/`, `swot_l3_v3/` |
-
-**SWOT files.** The `.csv` files of `data/` (column `fichier`) keep the absolute path of the SWOT files on our server,
-`/data1/data/obs/level3/SWOT/V-3/`, and step 4 (`compute_spectra.py`) reads the files from it. The simplest is to make
-this path point to your copy: `ln -s <your copy>/swot_l3_v3 /data1/data/obs/level3/SWOT/V-3`. Otherwise, replace this
-path in the `.csv` files.
-
-**NeurOST cache.** Start with an empty `$NEUROST_DIR/input_data/sla_cache/`: NeurOST reuses an existing cache without
-looking at `cmems_sla/`.
 
 ## B. Start from scratch: download the inputs
 
@@ -114,25 +94,17 @@ Everything goes to NeurOST's `input_data/`, run from the root of the NeurOST clo
 | Model weights `model_weights/simvp_ssh_ns1000000_global_weights_epoch45` (SSH) and `simvp_ssh_sst_ns1000000global_weights_epoch46` (SSH + SST) | `./setup.sh` | every training starts from them; reference maps |
 | Auxiliary files (`auxilliary/`: land mask, MDT, distance to coast) and global patch grid `coord_grids.npy` | `./setup.sh` | reference maps; regional grids below |
 | MUR L4 SST, coarsened (`mur_coarse_zarrs/`, one zarr per day), 11/07/2023 → 13/07/2025 | `python src/downloaders.py 2023-07-11 2025-07-13 <n_workers>` | `regrid_sst.py`, `build_two_nadir_inputs.py`, reference maps |
-| CMEMS L3 along-track SSH (`cmems_sla/`): only SWOT nadir (`swon`) and Sentinel-6 LR (`s6a-lr`) are used | the same command, then see below | `build_two_nadir_inputs.py`, reference maps |
+| CMEMS L3 along-track SSH (`cmems_sla/`): only SWOT nadir (`swon`) and Sentinel-6 LR (`s6a-lr`) are used | the same command, then `download_along_track.sh` (below) | `build_two_nadir_inputs.py`, reference maps |
 | Regional patch grids `coord_grids_gulfstream.npy` (44 patches) and `coord_grids_azores.npy` (45 patches) | see below | reference maps, random patches, Gulf Stream evaluation patch (n° 23) |
 
-**Along-track SSH: use delayed time.** All other altimeters are left out of our inputs (`--withheld_sats al alg c2n
-h2b j3n s3a s3b s6a-hr`), so only two folders matter. We used:
+**Along-track SSH.** `downloaders.py` does not give the right files for the two altimeters we use (SWOT nadir and
+Sentinel-6). Replace them with:
 
-| Folder | Files | Period |
-| --- | --- | --- |
-| `cmems_sla/swon/` | delayed time (`dt_global_swon_phy_l3_1hz_*`) | 21/07/2023 → 19/11/2024 |
-| `cmems_sla/swon/` | near real time (`nrt_global_swon_phy_l3_1hz_*`) | 20/11/2024 → 31/07/2025 |
-| `cmems_sla/s6a-lr/` | delayed time (`dt_global_s6a_lr_phy_l3_1hz_*`) | 01/07/2023 → 31/07/2025 |
+```
+bash scripts/1_data/download_along_track.sh
+```
 
-`src/downloaders.py` alone does not give this: after 14/06/2024 it only downloads near-real-time files, which have no
-`s6a-lr` (the reference maps would then have no Sentinel-6 after that date), and whose `swon` files before 20/11/2024
-are an older version (vT22024) that differs from the SWOT L3 v3.0 nadir by about 2.4 cm (up to 70 cm). Download the
-`dt_` files of `swon` (until 19/11/2024) and `s6a-lr` (whole period) from the CMEMS product
-`SEALEVEL_GLO_PHY_L3_MY_008_062`, the one `downloaders.py` uses before 14/06/2024, and remove the `nrt_` `swon` files
-before 20/11/2024. Delete NeurOST's `input_data/sla_cache/` after any change in `cmems_sla/`: it caches the
-along-track data per period.
+The script explains at its top which files it takes and why.
 
 **Regional patch grids.** They are the patches of the global `coord_grids.npy` whose centre is in a lon/lat box, in
 the same order (the order gives the number of the Gulf Stream evaluation patch):
@@ -171,7 +143,7 @@ python scripts/1_data/draw_random_patches.py data/coord_grids_Azo_aleatoire.npy 
 python scripts/1_data/list_swot_passes.py <SWOT folder> data/coord_grids_Azo_aleatoire.npy data/passages_Azo_aleatoire.csv
 python scripts/1_data/build_examples.py data/coord_grids_Azo_aleatoire.npy data/passages_Azo_aleatoire.csv data/exemples_Azo_aleatoire --overlap
 python scripts/1_data/regrid_sst.py data/sst_Azo_aleatoire data/coord_grids_Azo_aleatoire.npy
-python -u scripts/1_data/build_two_nadir_inputs.py azores
+python scripts/1_data/build_two_nadir_inputs.py azores
 ```
 
 The evaluation patch is made the same way, with `make_patches.py ... --centre -28.5 33` and without `--overlap`
