@@ -98,6 +98,41 @@ Where things are written can be changed with environment variables (see `scripts
 
 None of these folders is versioned. All commands below are run from the root of this repository.
 
+## Using the prepared data package
+
+Instead of downloading and computing everything, you can start from our data package
+`donnees_finetuning_neurost_swot/` (about 200 GB), available on request from the author. Once you have it, put each
+folder where the scripts expect it:
+
+| Folder | Size | Where to put it | Content |
+| --- | --- | --- | --- |
+| `neurost_input_data/` | 32 GB | `$NEUROST_DIR/input_data/` | weights of the two NeurOST models, auxiliary files, patch grids (global, Gulf Stream, Azores), coarsened MUR SST (11/07/2023 → 13/07/2025), along-track SSH of SWOT nadir (`cmems_sla/swon`) and Sentinel-6 LR (`cmems_sla/s6a-lr`), already in the delayed-time / near-real-time mix described above |
+| `reference_maps/` | 82 GB | `$NEUROST_DIR/predictions/merged_products/` | reference maps (SWOT nadir + Sentinel-6, SSH + SST) on the test periods, one per day |
+| `data/` | 43 GB | `data/` of this repository (or `DATA_DIR`) | outputs of steps 1 and 2: patches, passes, nadir → KaRIn examples, SST and reference on the patches, 2-nadir inputs; `analyses/` holds the outputs of step 4 |
+| `runs/` | 0.4 GB | `runs/` of this repository (or `RUNS_DIR`) | results and weights of the trainings (5 experiments × 2 regions × 3 seeds) |
+| `swot_l3_v3/` | 42 GB | anywhere (see the SWOT paths below) | the 3,271 SWOT L3 `SWOT_L3_LR_SSH_Expert` v3.0 files that cross our patches |
+
+You can also leave `data/` and `runs/` where they are and point to them:
+`export DATA_DIR=<destination>/data RUNS_DIR=<destination>/runs`.
+
+What you need depends on what you want to redo:
+
+- **Only the figures** (step 5): `data/` and `runs/`. Then run the scripts of step 5 directly.
+- **Train and analyse** (steps 3 to 5): `neurost_input_data/` (at least the weights), `data/`, `reference_maps/` and
+  `swot_l3_v3/` (for the spectra).
+- **Everything from the start** (steps 1 to 5): `neurost_input_data/` and `swot_l3_v3/`; `data/`, `runs/` and
+  `reference_maps/` are then recomputed.
+
+Things to know:
+
+- **SWOT paths.** The `.csv` files of `data/` (column `fichier`) keep the absolute path of the SWOT files on the
+  original server, `/data1/data/obs/level3/SWOT/V-3/`, and `compute_spectra.py` reads the files from it. The simplest
+  is to make this path point to your copy: `ln -s <destination>/swot_l3_v3 /data1/data/obs/level3/SWOT/V-3`.
+  Otherwise, replace this path in the `.csv` files and run step 4 again.
+- **NeurOST cache.** After copying `cmems_sla/`, start with an empty `$NEUROST_DIR/input_data/sla_cache/`: NeurOST
+  reuses an existing cache without looking at `cmems_sla/`.
+- The other altimeters are not included: they are all left out of the inputs.
+
 ## Step 1: make the data (`scripts/1_data/`)
 
 Once per region, in this order.
