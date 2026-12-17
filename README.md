@@ -12,37 +12,100 @@ The model gets the inputs below and is trained to predict the KaRIn SSH of the p
 both regions with 3 seeds, on 30 randomly drawn NeurOST patches per region, and is tested on a fixed evaluation patch,
 on periods never seen in training.
 
-| Experiment (name in the code) | What the network gets | 
-| --- | --- | 
-| `one_nadir_ssh` | the nadir track of the pass | 
-| `one_nadir_ssh_sst` | the nadir track of the pass + 30 days of MUR SST | 
-| `two_nadirs_ssh` | the SWOT nadir + Sentinel-6 tracks of 30 days | 
-| `two_nadirs_ssh_sst` | the same + 30 days of SST | 
-| `anomalies` | nadir − reference; it predicts KaRIn − reference | 
+| Experiment (name in the code) | What the network gets |
+| --- | --- |
+| `one_nadir_ssh` | the nadir track of the pass |
+| `one_nadir_ssh_sst` | the nadir track of the pass + 30 days of MUR SST |
+| `two_nadirs_ssh` | the SWOT nadir + Sentinel-6 tracks of 30 days |
+| `two_nadirs_ssh_sst` | the same + 30 days of SST |
+| `anomalies` | nadir − reference; it predicts KaRIn − reference |
 
 The reference map of part 2 is the operational NeurOST SSH + SST map built with SWOT nadir and Sentinel-6 only (all
 other altimeters left out), the situation of a long climate record made with two reference altimeters.
 
-## Requirements
+## Main results
 
-1. **NeurOST.** Clone https://github.com/smartin98/NeurOST and set it up as explained in its README, with the data
-   listed in [Data to download with NeurOST](#data-to-download-with-neurost) below. Our scripts use its code (`src/`),
-   its weights and, for the reference maps, its `predict_ssh.py` and `merge_maps.py`. They look for it in a folder
-   `NeurOST/` next to this repository, 
-   for example : 
+Test RMSE under the swath, Gulf Stream, mean of 3 seeds: the fine-tuning lowers the error of a 1-nadir map from 12.52
+to 11.66 cm (SSH only) and from 9.28 to 6.51 cm (with SST). Starting from the 2-nadir + SST reference map (4.39 cm),
+learning the anomalies gives 4.10 cm (−6.5 %), mostly within 35 km of the nadir track. The effective resolution near
+the nadir goes from 87 to 77 km at best, while SWOT resolves about 20 km.
+
+## How it works, and where to start
+
+The work runs in five steps, each in its own folder of `scripts/`:
+
+```
+1. make the data        →  2. reference maps     →  3. train     →  4. analyse     →  5. figures
+   (scripts/1_data/)        (scripts/2_reference/)    (3_training/)    (4_analysis/)     (5_figures/)
+```
+
+Steps 1 and 2 need a lot of input data and take hours. There are two ways to start:
+
+- **A. From our data package** (about 200 GB, available on request from the author). Steps 1 and 2 are already
+  done: install the package ([A](#a-start-from-our-data-package)), then go to step 3, or directly to step 5 to
+  remake the figures.
+- **B. From scratch.** Download the inputs ([B](#b-start-from-scratch-download-the-inputs)), then run steps 1 to 5.
+
+In both cases, start with the [setup](#setup).
+
+## Setup
+
+1. **NeurOST.** Clone https://github.com/smartin98/NeurOST. Our scripts use its code (`src/`), its weights and, for
+   the reference maps, its `predict_ssh.py` and `merge_maps.py`. They look for it in a folder `NeurOST/` next to this
+   repository:
    ```
    projects/
     ├── NeurOST/                     ← git clone https://github.com/smartin98/NeurOST
-    │   └── input_data/              ← downloaded data with downloaders.py
+    │   └── input_data/              ← its input data (from our package, or downloaded)
     └── neurost-swot-finetuning/     ← this repository
-    ```
+   ```
 
 2. **Python environment.** The NeurOST environment (`environment.yml` of NeurOST, PyTorch with a GPU), plus `h5py`,
    `pandas`, `pyarrow`, `scipy`, `xarray` and `matplotlib`.
 
-3. **SWOT data.** SWOT L3 `SWOT_L3_LR_SSH_Expert` v3.0 (AVISO), July 2023 – July 2025, in one folder.
+3. **Folders.** Our scripts read and write in the folders below. Their place can be changed with environment
+   variables (see `scripts/paths.py`). None of them is versioned.
 
-### Data to download with NeurOST
+   | Variable | Content | Default |
+   | --- | --- | --- |
+   | `NEUROST_DIR` | clone of NeurOST | `../NeurOST` |
+   | `DATA_DIR` | examples, patch grids, SST and reference on the patches, analyses | `data/` |
+   | `RUNS_DIR` | training results, weights, logs | `runs/` |
+   | `FIGURES_DIR` | figures | `figures/` |
+
+All commands below are run from the root of this repository.
+
+## A. Start from our data package
+
+The package has five folders. Put each one where the scripts expect it:
+
+| Folder | Size | Where to put it | Content |
+| --- | --- | --- | --- |
+| `neurost_input_data/` | 32 GB | `$NEUROST_DIR/input_data/` | NeurOST weights, auxiliary files and patch grids; MUR SST; SWOT nadir and Sentinel-6 along-track SSH |
+| `reference_maps/` | 82 GB | `$NEUROST_DIR/predictions/merged_products/` | reference maps on the test periods (output of step 2) |
+| `data/` | 43 GB | `data/` (or `DATA_DIR`) | output of steps 1 and 2, and of step 4 in `data/analyses/` |
+| `runs/` | 0.4 GB | `runs/` (or `RUNS_DIR`) | results and weights of the trainings (output of step 3) |
+| `swot_l3_v3/` | 42 GB | see "SWOT files" below | the 3,271 SWOT L3 files that cross our patches |
+
+You do not always need all of it:
+
+| To… | You need |
+| --- | --- |
+| remake the figures (step 5) | `data/`, `runs/` |
+| train and analyse again (steps 3 to 5) | `neurost_input_data/`, `data/`, `reference_maps/`, `swot_l3_v3/` |
+| redo everything (steps 1 to 5) | `neurost_input_data/`, `swot_l3_v3/` |
+
+**SWOT files.** The `.csv` files of `data/` (column `fichier`) keep the absolute path of the SWOT files on our server,
+`/data1/data/obs/level3/SWOT/V-3/`, and step 4 (`compute_spectra.py`) reads the files from it. The simplest is to make
+this path point to your copy: `ln -s <your copy>/swot_l3_v3 /data1/data/obs/level3/SWOT/V-3`. Otherwise, replace this
+path in the `.csv` files.
+
+**NeurOST cache.** Start with an empty `$NEUROST_DIR/input_data/sla_cache/`: NeurOST reuses an existing cache without
+looking at `cmems_sla/`.
+
+## B. Start from scratch: download the inputs
+
+### NeurOST inputs
 
 Everything goes to NeurOST's `input_data/`, run from the root of the NeurOST clone.
 
@@ -83,59 +146,13 @@ for name, (w, e, s, n) in {'gulfstream': (-68.9, -51, 30.5, 44.5), 'azores': (-3
 "
 ```
 
-**Not from NeurOST:** SWOT L3 KaRIn (requirement 3), downloaded from AVISO.
+### SWOT data
 
-### Folders and environment variables
-
-Where things are written can be changed with environment variables (see `scripts/paths.py`):
-
-| Variable | Content | Default |
-| --- | --- | --- |
-| `NEUROST_DIR` | clone of NeurOST | `../NeurOST` |
-| `DATA_DIR` | examples, patch grids, SST and reference on the patches, analyses | `data/` |
-| `RUNS_DIR` | training results, weights, logs | `runs/` |
-| `FIGURES_DIR` | figures | `figures/` |
-
-None of these folders is versioned. All commands below are run from the root of this repository.
-
-## Using the prepared data package
-
-Instead of downloading and computing everything, you can start from our data package
-`donnees_finetuning_neurost_swot/` (about 200 GB), available on request from the author. Once you have it, put each
-folder where the scripts expect it:
-
-| Folder | Size | Where to put it | Content |
-| --- | --- | --- | --- |
-| `neurost_input_data/` | 32 GB | `$NEUROST_DIR/input_data/` | weights of the two NeurOST models, auxiliary files, patch grids (global, Gulf Stream, Azores), coarsened MUR SST (11/07/2023 → 13/07/2025), along-track SSH of SWOT nadir (`cmems_sla/swon`) and Sentinel-6 LR (`cmems_sla/s6a-lr`), already in the delayed-time / near-real-time mix described above |
-| `reference_maps/` | 82 GB | `$NEUROST_DIR/predictions/merged_products/` | reference maps (SWOT nadir + Sentinel-6, SSH + SST) on the test periods, one per day |
-| `data/` | 43 GB | `data/` of this repository (or `DATA_DIR`) | outputs of steps 1 and 2: patches, passes, nadir → KaRIn examples, SST and reference on the patches, 2-nadir inputs; `analyses/` holds the outputs of step 4 |
-| `runs/` | 0.4 GB | `runs/` of this repository (or `RUNS_DIR`) | results and weights of the trainings (5 experiments × 2 regions × 3 seeds) |
-| `swot_l3_v3/` | 42 GB | anywhere (see the SWOT paths below) | the 3,271 SWOT L3 `SWOT_L3_LR_SSH_Expert` v3.0 files that cross our patches |
-
-You can also leave `data/` and `runs/` where they are and point to them:
-`export DATA_DIR=<destination>/data RUNS_DIR=<destination>/runs`.
-
-What you need depends on what you want to redo:
-
-- **Only the figures** (step 5): `data/` and `runs/`. Then run the scripts of step 5 directly.
-- **Train and analyse** (steps 3 to 5): `neurost_input_data/` (at least the weights), `data/`, `reference_maps/` and
-  `swot_l3_v3/` (for the spectra).
-- **Everything from the start** (steps 1 to 5): `neurost_input_data/` and `swot_l3_v3/`; `data/`, `runs/` and
-  `reference_maps/` are then recomputed.
-
-Things to know:
-
-- **SWOT paths.** The `.csv` files of `data/` (column `fichier`) keep the absolute path of the SWOT files on the
-  original server, `/data1/data/obs/level3/SWOT/V-3/`, and `compute_spectra.py` reads the files from it. The simplest
-  is to make this path point to your copy: `ln -s <destination>/swot_l3_v3 /data1/data/obs/level3/SWOT/V-3`.
-  Otherwise, replace this path in the `.csv` files and run step 4 again.
-- **NeurOST cache.** After copying `cmems_sla/`, start with an empty `$NEUROST_DIR/input_data/sla_cache/`: NeurOST
-  reuses an existing cache without looking at `cmems_sla/`.
-- The other altimeters are not included: they are all left out of the inputs.
+SWOT L3 `SWOT_L3_LR_SSH_Expert` v3.0 (AVISO), July 2023 – July 2025, in one folder.
 
 ## Step 1: make the data (`scripts/1_data/`)
 
-Once per region, in this order.
+*Only for B (from scratch).* Once per region, in this order.
 
 | Order | Script | What it does |
 | --- | --- | --- |
@@ -161,12 +178,9 @@ The evaluation patch is made the same way, with `make_patches.py ... --centre -2
 (Gulf Stream: patch 23 of NeurOST's `input_data/coord_grids_gulfstream.npy`). Our evaluation sets only keep the passes
 with at least 75 nadir cells: add a column `garde = n_nadir >= 75` to their `.csv` (`swot_dataset.py` uses it).
 
-The names and columns of the data files are in French, as in our original data (`exemples_*` = examples, `passages_*`
-= passes, `fichier` = file, `feuille` = patch number, `jeu` = set: train / val / test / gap, `garde` = kept,
-`entrees` / `cibles` = inputs / targets, `aleatoire` = random). The names of the files expected by the training are in
-`REGIONS`, at the top of `scripts/3_training/common.py`.
-
 ## Step 2: compute the reference maps (`scripts/2_reference/`)
+
+*Only for B (from scratch).*
 
 | Script | What it does |
 | --- | --- |
@@ -217,10 +231,12 @@ The scripts per experiment take the name of an experiment, or `all`.
 | `plot_references.py` | `figures/general/references_1_nadir.png` and `references_2_nadirs.png`: the original NeurOST without and with SST, with the tracks given to the network, on the test passes of `plot_maps.py` |
 | `plot_patch_map.py`, `plot_calendar.py`, `plot_error_vs_track_days.py` | `figures/general/`: regions and patches, calendar, error against the number of days of tracks |
 
-## Main results
+## Names of the data files
 
-Test RMSE under the swath, Gulf Stream, mean of 3 seeds: the fine-tuning lowers the error of a 1-nadir map from 12.52 to 11.66 cm (SSH only) and from 9.28 to 6.51 cm (with SST). Starting from the 2-nadir + SST reference map
-(4.39 cm), learning the anomalies gives 4.10 cm (−6.5 %), mostly within 35 km of the nadir track. The effective resolution near the nadir goes from 87 to 77 km at best, while SWOT resolves about 20 km.
+The names and columns of the data files are in French, as in our original data (`exemples_*` = examples, `passages_*`
+= passes, `fichier` = file, `feuille` = patch number, `jeu` = set: train / val / test / gap, `garde` = kept,
+`entrees` / `cibles` = inputs / targets, `aleatoire` = random). The names of the files expected by the training are in
+`REGIONS`, at the top of `scripts/3_training/common.py`.
 
 ## References
 
